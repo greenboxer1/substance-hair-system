@@ -12,12 +12,13 @@ The layer stack UI supports fill layers, masks, effects, anchor-driven workflows
 
 The plugin uses a texture-space particle system instead of mesh hair particles:
 
-1. The artist paints/imports a scalp mask.
-2. Optional red/green flow map controls strand direction; if absent, the generator creates a crown-like fallback flow.
-3. Follicle particles are sampled inside the mask with weighted probability.
-4. Each particle marches along the direction field and is rasterized as a tapered strand.
-5. Multiple procedural layers vary density, color, opacity, length, and width to build apparent volume on the skin surface.
-6. The output maps are imported or manually assigned to Painter fill layers.
+1. The artist paints normal Painter layers into document/User channels for presence, length, density, and optional flow angle.
+2. The plugin exports those active-stack document channels to a project-local cache via Painter's export API, avoiding a manual external texture round trip.
+3. Follicle particles are sampled inside the resolved presence mask with density-map weighted probability.
+4. Each particle uses the length map plus procedural temple/crown bias so temples and hairline can be shorter while the crown/top remains longer.
+5. Each particle marches along an angle-flow field or procedural crown fallback and is rasterized as a tapered strand.
+6. Multiple procedural strata vary density, color, opacity, length, and width to build apparent volume on the skin surface.
+7. The plugin imports the generated resources back into the Painter session and attempts a best-effort SHS fill-layer setup.
 
 This matches the requirement of hair drawn directly on the head mesh, not on alpha cards. It also keeps the workflow compatible with games or look-dev setups where the final material uses base color, height/normal, roughness, and an orientation/anisotropy map.
 
@@ -27,10 +28,13 @@ This matches the requirement of hair drawn directly on the head mesh, not on alp
 - `height`: subtle micro-relief for converting to normal/height response.
 - `roughness`: per-strand roughness breakup.
 - `anisotropy_angle`: grayscale orientation angle for anisotropic/specular hair shaders.
-- `mask`: the resolved scalp mask after resizing.
+- `opacity`: transparency for the generated hair material, so no-hair areas reveal the skin layers below.
+- `mask` / `hair_presence`: the resolved scalp mask after channel export/resizing.
+- `length_control`: the resolved length guide used by the generator.
+- `density_control`: the resolved density guide used by the generator.
 
 ## Known limits
 
 - The plugin does not create physical hair geometry and does not use Painter's internal brush particle engine, because that is not exposed as a stable Python API.
-- Automatic layer creation is intentionally conservative. Generated resources are the stable output; artists can wire them into their preferred Smart Material/fill-layer stack.
+- Automatic layer creation is intentionally conservative because Painter's public layer binding API varies by build. The plugin still keeps the workflow inside Painter by importing generated maps as session resources and selecting them for quick assignment if direct binding is unavailable.
 - The included GLSL shader is a starter viewport helper and may need adaptation to the exact channel setup of a production Painter template.

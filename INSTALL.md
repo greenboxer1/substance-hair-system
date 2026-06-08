@@ -1,116 +1,76 @@
-# Installation guide
+# Install Substance Hair System for Substance Painter 11.0.1+
 
-This plugin targets **Adobe Substance 3D Painter 11.x / current Qt6-based Painter builds**.
-Painter 10.1 and newer use **PySide6** for Python plugin UI, so the plugin intentionally imports `PySide6` and creates menu actions with `QtGui.QAction`.
+## 1. Copy the plugin
 
-## Files to install
-
-Copy this repository folder as-is:
+Copy this folder:
 
 ```text
 substance_hair_system/
 ```
 
-Do **not** copy only `hair_maps.py`: Painter discovers the package folder first, and `substance_hair_system/__init__.py` exposes the required `start_plugin()` / `close_plugin()` entry points.
-
-`substance_hair_system_plugin.py` is kept only as a legacy single-file loader. Do not copy it together with the folder unless you intentionally want two entries in Painter's Python menu.
-
-## Standard install location
-
-Create the `python/plugins` folder if it does not already exist, then copy the files above into it.
-
-### Windows
+into Painter's Python plugins directory:
 
 ```text
 C:\Users\<USERNAME>\Documents\Adobe\Adobe Substance 3D Painter\python\plugins\
 ```
 
-Expected result:
+The final Windows path should look like:
 
 ```text
 C:\Users\<USERNAME>\Documents\Adobe\Adobe Substance 3D Painter\python\plugins\substance_hair_system\
 ```
 
-### macOS
+Do **not** also copy `substance_hair_system_plugin.py` unless you intentionally want the old legacy loader entry. For Painter 11.0.1 the recommended menu item is the folder plugin: **Python > substance_hair_system**.
+
+## 2. Start the plugin
+
+1. Restart Substance Painter.
+2. Open a project.
+3. Use **Python > substance_hair_system**.
+4. The **Substance Hair System** dock appears.
+
+## 3. Prepare Painter control layers
+
+The plugin is designed to be driven by layers you paint inside Painter.
+
+Recommended channels:
+
+| Control | Suggested channel | What to paint |
+| --- | --- | --- |
+| Hair presence / mask | `user0` | White where hair exists; black elsewhere |
+| Hair length map | `user1` | White = long; dark = short |
+| Hair density map | `user2` | White = dense; dark = sparse |
+| Flow angle map | `user3` | Optional grayscale direction/orientation |
+
+Create paint/fill layers such as `SHS Presence`, `SHS Length`, `SHS Density`, `SHS Flow` and paint them like regular Painter layers. You can use brush painting, fill layers with masks, polygon fill, generators, or any Painter workflow that writes into the selected User channel.
+
+## 4. Generate and apply
+
+In the dock:
+
+1. Set **Hair presence / mask** to your presence channel, for example `user0`.
+2. Set **Hair length map** to your length channel, for example `user1`, or leave procedural.
+3. Set **Hair density map** to your density channel, for example `user2`, or leave full.
+4. Optionally set **Flow angle map** to `user3`; otherwise procedural crown flow is used.
+5. Start at **512** or **1024** resolution while tuning with Auto Update enabled.
+6. Click **Generate and apply inside Painter**.
+
+The plugin caches intermediate bitmaps beside the `.spp` project in:
 
 ```text
-/Users/<USERNAME>/Documents/Adobe/Adobe Substance 3D Painter/python/plugins/
+.substance_hair_system_cache/
 ```
 
-Expected result:
+This cache exists only because Painter resources must be imported from files. You should not have to manually export or import those textures.
 
-```text
-/Users/<USERNAME>/Documents/Adobe/Adobe Substance 3D Painter/python/plugins/substance_hair_system/
-```
+## 5. If auto layer binding is limited
 
-### Linux
+Painter 11's Python layer-stack API varies by build. If automatic texture binding fails, the plugin still imports/selects these resources:
 
-```text
-/home/<USERNAME>/Documents/Adobe/Adobe Substance 3D Painter/python/plugins/
-```
+- basecolor
+- height
+- roughness
+- anisotropy angle
+- opacity
 
-Expected result:
-
-```text
-/home/<USERNAME>/Documents/Adobe/Adobe Substance 3D Painter/python/plugins/substance_hair_system/
-```
-
-## Enabling the plugin in Painter
-
-1. Restart Substance 3D Painter after copying the files.
-2. Open the top menu **Python**.
-3. Click **substance_hair_system** to enable it.
-4. The dock **Substance Hair System** should appear. If it is hidden, open **Window > Substance Hair System**.
-
-## Optional external-plugin install
-
-Painter can also load plugins from a custom root directory through `SUBSTANCE_PAINTER_PLUGINS_PATH`.
-For that mode, create the required external-plugin structure:
-
-```text
-<MyPainterPluginRoot>/
-  plugins/
-    substance_hair_system/
-  startup/
-  modules/
-```
-
-Then set `SUBSTANCE_PAINTER_PLUGINS_PATH` to `<MyPainterPluginRoot>` before launching Painter.
-
-## Installing the viewport shader
-
-The plugin generates maps without requiring the shader, but the included shader is useful for previewing orientation-driven anisotropy.
-
-1. Copy or drag this file into Painter's Assets/Shelf shader area:
-
-   ```text
-   substance_hair_system/shaders/scalp_hair_orientation.glsl
-   ```
-
-2. Assign it to the project material.
-3. Put the generated `*_anisotropy_angle.tga` map into an **Anisotropy Angle** channel or adapt the shader/channel setup to your project template.
-
-## First run checklist
-
-1. Open a Painter project.
-2. Paint/export a white-on-black scalp mask at the target texture size.
-3. Optional: paint/export a red/green flow map for hair direction.
-4. In **Substance Hair System**, choose the mask, optional flow map, output folder, density, length, layer count, and seed.
-5. Click **Generate scalp hair maps**.
-6. Use the generated files:
-
-   ```text
-   <prefix>_basecolor.tga
-   <prefix>_height.tga
-   <prefix>_roughness.tga
-   <prefix>_anisotropy_angle.tga
-   <prefix>_mask.tga
-   ```
-
-## Troubleshooting
-
-- **Plugin is not visible in the Python menu**: verify that the `substance_hair_system` folder is directly inside `python/plugins`, not nested one level too deep.
-- **Two plugin entries are visible**: remove `substance_hair_system_plugin.py` if you also installed the `substance_hair_system` folder. The folder is the recommended Painter 11 install.
-- **Import error for PySide6**: update Painter. Qt6/PySide6 is expected for Painter 10.1+ and Painter 11.x.
-- **Generated maps appear but no layers are created**: this is expected on some Painter builds. The plugin always writes/imports maps; automatic layer creation is best-effort because layer-stack scripting support varies by version.
-- **Resources do not import into the shelf**: the plugin falls back to session import when the user shelf is not writable. You can also manually import the generated TGA files through Painter's import dialog.
+Create a Fill Layer above the skin and assign those maps manually. Put `opacity` or `mask` on the hair layer/mask so black/no-hair areas stay transparent and the skin remains visible.

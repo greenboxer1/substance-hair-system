@@ -49,6 +49,8 @@ class HairSettings:
     roughness_base: float = 0.62
     roughness_variation: float = 0.22
     flow_strength: float = 1.0
+    temple_shortening: float = 0.45
+    crown_length_boost: float = 0.35
     seed: int = 1337
 
 
@@ -124,6 +126,14 @@ def normalize_mask(mask: Sequence[int], width: int, height: int) -> MapBytes:
     return [int(clamp(v, 0, 255)) for v in mask]
 
 
+def _sample_control(control: Optional[Sequence[int]], width: int, height: int, x: float, y: float, default: float = 1.0) -> float:
+    if control is None:
+        return default
+    ix = int(clamp(round(x), 0, width - 1))
+    iy = int(clamp(round(y), 0, height - 1))
+    return control[iy * width + ix] / 255.0
+
+
 def _sample_mask(mask: Sequence[int], width: int, height: int, x: float, y: float) -> float:
     ix = int(clamp(round(x), 0, width - 1))
     iy = int(clamp(round(y), 0, height - 1))
@@ -149,12 +159,25 @@ def _default_flow(width: int, height: int, x: float, y: float) -> Tuple[float, f
 
 def _sample_flow(
     flow_rg: Optional[Sequence[Tuple[int, int]]],
+    flow_angle: Optional[Sequence[int]],
     width: int,
     height: int,
     x: float,
     y: float,
     flow_strength: float,
 ) -> Tuple[float, float]:
+    if flow_angle is not None:
+        angle_value = _sample_control(flow_angle, width, height, x, y, 0.5)
+        angle = angle_value * math.pi * 2.0 - math.pi
+        fx = math.cos(angle)
+        fy = math.sin(angle)
+        dx, dy = _default_flow(width, height, x, y)
+        mix = clamp(flow_strength, 0.0, 1.0)
+        vx = lerp(dx, fx, mix)
+        vy = lerp(dy, fy, mix)
+        mixed_len = math.hypot(vx, vy)
+        if mixed_len > 0.001:
+            return vx / mixed_len, vy / mixed_len
     if flow_rg:
         ix = int(clamp(round(x), 0, width - 1))
         iy = int(clamp(round(y), 0, height - 1))
@@ -241,8 +264,15 @@ def _paint_strand(
     layer: HairLayer,
     settings: HairSettings,
     rng: random.Random,
+    length_map: Optional[Sequence[int]] = None,
+    flow_angle: Optional[Sequence[int]] = None,
 ) -> None:
-    strand_length = max(2.0, settings.length * layer.length_scale * rng.uniform(0.45, 1.25))
+    length_control = _sample_control(length_map, width, height, start_x, start_y, 1.0)
+    top_bias = 1.0 + settings.crown_length_boost * (1.0 - clamp(start_y / max(1, height - 1), 0.0, 1.0))
+    side_distance = abs((start_x / max(1, width - 1)) - 0.5) * 2.0
+    temple_bias = 1.0 - settings.temple_shortening * clamp(side_distance, 0.0, 1.0)
+    length_bias = clamp(length_control * top_bias * temple_bias, 0.08, 2.0)
+    strand_length = max(2.0, settings.length * layer.length_scale * length_bias * rng.uniform(0.45, 1.25))
     steps = max(2, int(strand_length / 1.7))
     x = start_x
     y = start_y
@@ -254,7 +284,7 @@ def _paint_strand(
         mask_value = _sample_mask(mask, width, height, x, y)
         if mask_value <= 0.01:
             break
-        dx, dy = _sample_flow(flow_rg, width, height, x, y, settings.flow_strength)
+        dx, dy = _sample_flow(flow_rg, flow_angle, width, height, x, y, settings.flow_strength)
         ca = math.cos(direction_bias)
         sa = math.sin(direction_bias)
         rdx = dx * ca - dy * sa
@@ -297,17 +327,40 @@ def _weighted_seed_points(mask: Sequence[int], width: int, height: int, count: i
     return points
 
 
+def _default_length_map(mask: Sequence[int], width: int, height: int, settings: HairSettings) -> MapBytes:
+    result: MapBytes = [0] * (width * height)
+    for y in range(height):
+        top = 1.0 - clamp(y / max(1, height - 1), 0.0, 1.0)
+        for x in range(width):
+            side = abs((x / max(1, width - 1)) - 0.5) * 2.0
+            bias = (1.0 + settings.crown_length_boost * top) * (1.0 - settings.temple_shortening * side)
+            value = clamp(bias, 0.0, 1.0) * (mask[y * width + x] / 255.0)
+            result[y * width + x] = int(value * 255.0)
+    return result
+
+
 def generate_hair_maps(
     mask: Sequence[int],
     settings: HairSettings,
     flow_rg: Optional[Sequence[Tuple[int, int]]] = None,
     layers: Optional[Sequence[HairLayer]] = None,
+    length_map: Optional[Sequence[int]] = None,
+    density_map: Optional[Sequence[int]] = None,
+    presence_map: Optional[Sequence[int]] = None,
+    flow_angle_map: Optional[Sequence[int]] = None,
 ) -> Dict[str, MapBytes]:
-    """Generate basecolor, height, roughness, anisotropy-angle, and mask maps."""
+    """Generate hair material maps from painted presence/length/density controls."""
 
     width = settings.width
     height = settings.height
     clean_mask = normalize_mask(mask, width, height)
+    if presence_map is not None:
+        presence = normalize_mask(presence_map, width, height)
+        clean_mask = [int((a / 255.0) * (b / 255.0) * 255.0) for a, b in zip(clean_mask, presence)]
+    resolved_length = normalize_mask(length_map, width, height) if length_map is not None else _default_length_map(clean_mask, width, height, settings)
+    resolved_density = normalize_mask(density_map, width, height) if density_map is not None else [255] * (width * height)
+    weighted_mask = [int((m / 255.0) * (d / 255.0) * 255.0) for m, d in zip(clean_mask, resolved_density)]
+    resolved_flow_angle = normalize_mask(flow_angle_map, width, height) if flow_angle_map is not None else None
     if flow_rg and len(flow_rg) != width * height:
         raise ValueError(f"Flow map has {len(flow_rg)} samples, expected {width * height}.")
 
@@ -318,15 +371,31 @@ def generate_hair_maps(
     rng = random.Random(settings.seed)
     active_layers = list(layers or build_default_layers(settings))
 
-    mask_coverage = sum(clean_mask) / (255.0 * width * height)
+    mask_coverage = sum(weighted_mask) / (255.0 * width * height)
     base_particles = int(width * height * clamp(settings.density, 0.0, 1.0) * 0.010 * max(0.05, mask_coverage))
     base_particles = max(16, base_particles)
 
     for layer_index, layer in enumerate(active_layers):
         layer_rng = random.Random(settings.seed + layer_index * 7919)
         particle_count = max(1, int(base_particles * layer.density_scale))
-        for sx, sy in _weighted_seed_points(clean_mask, width, height, particle_count, layer_rng):
-            _paint_strand(base, height_map, roughness, angle_map, clean_mask, flow_rg, width, height, sx, sy, layer, settings, layer_rng)
+        for sx, sy in _weighted_seed_points(weighted_mask, width, height, particle_count, layer_rng):
+            _paint_strand(
+                base,
+                height_map,
+                roughness,
+                angle_map,
+                clean_mask,
+                flow_rg,
+                width,
+                height,
+                sx,
+                sy,
+                layer,
+                settings,
+                layer_rng,
+                resolved_length,
+                resolved_flow_angle,
+            )
 
     for i, alpha in enumerate(clean_mask):
         if alpha == 0:
@@ -341,7 +410,11 @@ def generate_hair_maps(
         "height": height_map,
         "roughness": roughness,
         "anisotropy_angle": angle_map,
+        "opacity": clean_mask,
         "mask": clean_mask,
+        "length_control": resolved_length,
+        "density_control": resolved_density,
+        "hair_presence": clean_mask,
     }
 
 
