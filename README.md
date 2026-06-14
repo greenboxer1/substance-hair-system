@@ -45,4 +45,4 @@ Restart Painter, then enable it from **Python > substance_hair_system_plugin**.
 
 ## Notes for Painter 11
 
-Painter 10.1+ moved plugins to PySide6. This plugin targets Painter 11/current Qt6-based builds and imports PySide6 directly. The generator core is dependency-free Python so it can be unit-tested outside Painter.
+Painter 10.1+ moved plugins to PySide6. This plugin targets Painter 11/current Qt6-based builds and imports PySide6 directly. The generator core is dependency-free Python so it can be unit-tested outside Painter.11
